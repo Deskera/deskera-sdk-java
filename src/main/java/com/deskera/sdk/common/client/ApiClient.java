@@ -37,6 +37,17 @@ public  class ApiClient extends EnvironmentEndpoints{
 
   private static final String COLON = ":";
 
+  /**
+   * When true, the partner client id and secret are also sent as a Basic Authorization header on
+   * regular API calls. Off by default: the client secret is only needed at the OAuth token
+   * endpoint, and sending it on every call spreads it into more logs and proxies than necessary.
+   */
+  protected static boolean attachClientCredentialsToApiCalls = false;
+
+  public static void setAttachClientCredentialsToApiCalls(final boolean attach) {
+    attachClientCredentialsToApiCalls = attach;
+  }
+
   public ApiClient(String oAuth2PartnerClientId,
       RestTemplate restTemplate, String oAuth2PartnerSecret,
       ENVIRONMENT environment, String oAuth2PartnerRedirectUrl) {
@@ -49,7 +60,9 @@ public  class ApiClient extends EnvironmentEndpoints{
 
   protected ResponseEntity<?> createUrl(final String endpoint,
       final HttpEntity httpEntity, final Class<?> clazz, final HttpMethod httpMethod) {
-    log.info("Following URL is accessed : {}", endpoint);
+    if (log.isDebugEnabled()) {
+      log.debug("Calling {} {}", httpMethod, stripQuery(endpoint));
+    }
     return this.restTemplate
         .exchange(endpoint, httpMethod, httpEntity, clazz);
   }
@@ -59,14 +72,28 @@ public  class ApiClient extends EnvironmentEndpoints{
     return new org.springframework.http.HttpEntity<String>(null, headers);
   }
 
-  protected HttpEntity<String> createHttpEntity(
-      final String code) {
+  /**
+   * Request entity for the OAuth token endpoint. Grant parameters travel in a form-encoded body
+   * (RFC 6749 section 4.1.3 / 6), never in the URL, and this is the only place the client secret
+   * is sent.
+   */
+  protected HttpEntity<MultiValueMap<String, String>> createTokenRequestEntity(
+      final MultiValueMap<String, String> form) {
     final org.springframework.http.HttpHeaders headers = new org.springframework.http.HttpHeaders();
-    headers.setContentType(MediaType.APPLICATION_JSON);
+    headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
     headers.set(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE);
     headers.set(HttpHeaders.AUTHORIZATION,
         ApiConstants.BASIC_CONST + this.getBase64AuthCodeFromClientIdAndSecret());
-    return new org.springframework.http.HttpEntity<String>(null, headers);
+    return new org.springframework.http.HttpEntity<>(form, headers);
+  }
+
+  /** Drops the query string so codes, tokens or ids in it never reach the logs. */
+  protected static String stripQuery(final String endpoint) {
+    if (endpoint == null) {
+      return null;
+    }
+    final int q = endpoint.indexOf('?');
+    return q < 0 ? endpoint : endpoint.substring(0, q) + "?<redacted>";
   }
 
   protected HttpHeaders getHttpHeaders(final String accessToken) {
@@ -74,8 +101,10 @@ public  class ApiClient extends EnvironmentEndpoints{
     headers.setContentType(MediaType.APPLICATION_JSON);
     headers.set(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE);
     headers.set(ApiConstants.X_ACCESS_TOKEN, accessToken);
-    headers.set(HttpHeaders.AUTHORIZATION,
-        ApiConstants.BASIC_CONST + this.getBase64AuthCodeFromClientIdAndSecret());
+    if (attachClientCredentialsToApiCalls) {
+      headers.set(HttpHeaders.AUTHORIZATION,
+          ApiConstants.BASIC_CONST + this.getBase64AuthCodeFromClientIdAndSecret());
+    }
     return headers;
   }
 
@@ -101,8 +130,10 @@ public  class ApiClient extends EnvironmentEndpoints{
     headers.setContentType(MediaType.APPLICATION_JSON);
     headers.set(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE);
     headers.set(ApiConstants.X_ACCESS_TOKEN, accessToken);
-    headers.set(HttpHeaders.AUTHORIZATION,
-        ApiConstants.BASIC_CONST + this.getBase64AuthCodeFromClientIdAndSecret());
+    if (attachClientCredentialsToApiCalls) {
+      headers.set(HttpHeaders.AUTHORIZATION,
+          ApiConstants.BASIC_CONST + this.getBase64AuthCodeFromClientIdAndSecret());
+    }
     return new org.springframework.http.HttpEntity<>(body, headers);
   }
 

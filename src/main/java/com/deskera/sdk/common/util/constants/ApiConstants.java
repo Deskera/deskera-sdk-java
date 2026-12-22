@@ -30,6 +30,8 @@ public class ApiConstants {
   public static final String AUTHORIZATION_CODE_CONST = "authorization_code";
   public static final String SCOPE_CONST = "scope";
   public static final String READ_WRITE_CONST = "read+write";
+  /** Scope value for a form-encoded body (the "+" in READ_WRITE_CONST is URL-encoding for a space). */
+  public static final String READ_WRITE_SCOPE = "read write";
   public static final String CODE_CONST = "code";
   public static final String REFRESH_TOKEN_CONST = "refresh_token";
   public static final String DATE_FORMAT = "dd-MM-yyyy";

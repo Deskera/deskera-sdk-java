@@ -6,7 +6,11 @@ import com.deskera.sdk.common.dto.auth.OAuth2AccessToken;
 import com.deskera.sdk.common.dto.auth.RefreshTokenRequest;
 import com.deskera.sdk.common.dto.model.AuthorizationRequestResponse;
 import com.deskera.sdk.common.util.constants.ApiConstants;
+import java.io.UnsupportedEncodingException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Objects;
+import java.util.UUID;
 import javax.annotation.PostConstruct;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -16,6 +20,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClientException;
@@ -73,10 +78,23 @@ public class OAuth2PartnerClient extends ApiClient {
    */
   public ResponseEntity<AuthorizationRequestResponse> authenticate(
       final MultiValueMap<String, String> map) {
-    final String endpoint = this.getEndpoint(deskeraApiHost) + this
-        .getParamFormattedString("?state=1234&scope=read&clientKey=",
-                oAuth2PartnerClientId, "&redirectUrl=", oAuth2PartnerRedirectUrl,
-            "&response_type=code");
+    return this.authenticate(map, UUID.randomUUID().toString());
+  }
+
+  /**
+   * Same as {@link #authenticate(MultiValueMap)} but with a caller-chosen OAuth {@code state}.
+   * The caller must keep this value server-side (bound to the user's session) and reject the
+   * callback unless the returned {@code state} matches it exactly, once.
+   */
+  public ResponseEntity<AuthorizationRequestResponse> authenticate(
+      final MultiValueMap<String, String> map, final String state) {
+    if (state == null || state.isEmpty()) {
+      throw new IllegalArgumentException("OAuth state must not be empty");
+    }
+    final String endpoint = this.getEndpoint(deskeraApiHost) + "?state=" + urlEncode(state)
+        + "&scope=read&clientKey=" + urlEncode(oAuth2PartnerClientId)
+        + "&redirectUrl=" + urlEncode(oAuth2PartnerRedirectUrl)
+        + "&response_type=code";
     final HttpEntity httpEntity = this.createHttpEntityWithHeaders(map);
     try {
       final ResponseEntity<AuthorizationRequestResponse> responseEntity = (ResponseEntity<AuthorizationRequestResponse>) this
@@ -101,11 +119,12 @@ public class OAuth2PartnerClient extends ApiClient {
    */
   public OAuth2AccessToken connectWithDeskera(final String authCode) {
     final String endpoint =
-        this.getEndpoint(deskeraApiHost, ApiConstants.OAUTH_CONST, ApiConstants.TOKEN_CONST)
-            + this.getParamFormattedString(ApiConstants.GRANT_TYPE_CONST,
-            ApiConstants.AUTHORIZATION_CODE_CONST, ApiConstants.SCOPE_CONST,
-            ApiConstants.READ_WRITE_CONST, ApiConstants.CODE_CONST, authCode);
-    final HttpEntity httpEntity = this.createHttpEntity(authCode);
+        this.getEndpoint(deskeraApiHost, ApiConstants.OAUTH_CONST, ApiConstants.TOKEN_CONST);
+    final MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+    form.add(ApiConstants.GRANT_TYPE_CONST, ApiConstants.AUTHORIZATION_CODE_CONST);
+    form.add(ApiConstants.SCOPE_CONST, ApiConstants.READ_WRITE_SCOPE);
+    form.add(ApiConstants.CODE_CONST, authCode);
+    final HttpEntity httpEntity = this.createTokenRequestEntity(form);
     try {
       final ResponseEntity<OAuth2AccessToken> responseEntity = (ResponseEntity<OAuth2AccessToken>) this
           .createUrl(
@@ -122,12 +141,21 @@ public class OAuth2PartnerClient extends ApiClient {
     }
   }
 
+  /**
+   * @deprecated the auth code is not needed to refresh; use {@link #getRefreshToken(String)}.
+   */
+  @Deprecated
   public OAuth2AccessToken getRefreshToken(final String oldRefreshToken, final String authCode) {
+    return this.getRefreshToken(oldRefreshToken);
+  }
+
+  public OAuth2AccessToken getRefreshToken(final String oldRefreshToken) {
     final String endpoint =
-        this.getEndpoint(deskeraApiHost, ApiConstants.OAUTH_CONST, ApiConstants.TOKEN_CONST)
-            + this.getParamFormattedString(ApiConstants.GRANT_TYPE_CONST,
-            ApiConstants.REFRESH_TOKEN_CONST, ApiConstants.REFRESH_TOKEN_CONST, oldRefreshToken);
-    final HttpEntity httpEntity = this.createHttpEntity(authCode);
+        this.getEndpoint(deskeraApiHost, ApiConstants.OAUTH_CONST, ApiConstants.TOKEN_CONST);
+    final MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+    form.add(ApiConstants.GRANT_TYPE_CONST, ApiConstants.REFRESH_TOKEN_CONST);
+    form.add(ApiConstants.REFRESH_TOKEN_CONST, oldRefreshToken);
+    final HttpEntity httpEntity = this.createTokenRequestEntity(form);
     try {
       final ResponseEntity<OAuth2AccessToken> responseEntity = (ResponseEntity<OAuth2AccessToken>) this
           .createUrl(
@@ -180,4 +208,11 @@ public class OAuth2PartnerClient extends ApiClient {
 
 
 
+  private static String urlEncode(final String value) {
+    try {
+      return URLEncoder.encode(value == null ? "" : value, StandardCharsets.UTF_8.name());
+    } catch (UnsupportedEncodingException e) {
+      throw new IllegalStateException(e);
+    }
+  }
 }
